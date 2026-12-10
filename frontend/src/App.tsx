@@ -1,6 +1,14 @@
 import { ChangeEvent, DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:8000'
+
 type Page = 'home' | 'classify' | 'result' | 'guide' | 'about'
+type PredictionResult = {
+  image: string
+  scores: number[]
+  inferenceMs?: number
+  modelVersion?: string
+}
 type IconName =
   | 'arrow'
   | 'battery'
@@ -107,7 +115,7 @@ function Footer({ navigate }: { navigate: (page: Page) => void }) {
       <div className="footer-nav"><span>Jelajahi</span>{navItems.map(item => <button key={item.page} onClick={() => navigate(item.page)}>{item.label}</button>)}</div>
       <div className="footer-note"><span>Mulai dari satu benda</span><p>Tidak perlu akun. Foto, kenali, lalu temukan cara penanganannya.</p><Button onClick={() => navigate('classify')}>Coba PILAH</Button></div>
     </div>
-    <div className="footer-bottom"><span>© 2025 PILAH. Proyek klasifikasi sampah.</span><span>Dibuat untuk kebiasaan yang lebih baik.</span></div>
+    <div className="footer-bottom"><span>© 2026 PILAH. Proyek klasifikasi sampah.</span><span>Dibuat untuk kebiasaan yang lebih baik.</span></div>
   </footer>
 }
 
@@ -187,13 +195,14 @@ function PageHeader({ kicker, title, description }: { kicker: string; title: Rea
   return <section className="page-header section-shell"><span className="kicker">{kicker}</span><h1>{title}</h1><p>{description}</p></section>
 }
 
-function Classify({ navigate, setResult }: { navigate: (page: Page) => void; setResult: (value: { image: string; scores: number[] }) => void }) {
+function Classify({ navigate, setResult }: { navigate: (page: Page) => void; setResult: (value: PredictionResult) => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState('')
   const [mode, setMode] = useState<'upload' | 'camera'>('upload')
   const [loading, setLoading] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
   const [cameraError, setCameraError] = useState('')
+  const [predictError, setPredictError] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -208,6 +217,7 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
 
   const loadFile = (next: File) => {
     if (!next.type.startsWith('image/')) return
+    setPredictError('')
     setFile(next)
     setPreview(URL.createObjectURL(next))
     stopCamera()
@@ -236,18 +246,41 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
 
   const remove = () => {
     if (preview.startsWith('blob:')) URL.revokeObjectURL(preview)
+    setPredictError('')
     setFile(null); setPreview('')
   }
 
-  const analyze = () => {
+  const analyze = async () => {
     if (!file) return
     setLoading(true)
-    const seed = [...file.name].reduce((sum, char) => sum + char.charCodeAt(0), file.size % 997)
-    const raw = categories.map((_, i) => 1 + ((seed * (i + 7) * 31) % 100))
-    raw[seed % categories.length] += 450
-    const total = raw.reduce((a, b) => a + b, 0)
-    const scores = raw.map(value => value / total)
-    setTimeout(() => { setResult({ image: preview, scores }); setLoading(false); navigate('result') }, 1650)
+    setPredictError('')
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const response = await fetch(`${API_BASE_URL}/predict`, {
+        method: 'POST',
+        body: formData,
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(typeof data.detail === 'string' ? data.detail : `Gagal memproses gambar (HTTP ${response.status}).`)
+      }
+      const scores = categories.map(category => Number(data.scores?.[category.id] ?? 0))
+      setResult({
+        image: preview,
+        scores,
+        inferenceMs: typeof data.inference_ms === 'number' ? data.inference_ms : undefined,
+        modelVersion: typeof data.model_version === 'string' ? data.model_version : undefined,
+      })
+      navigate('result')
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Terjadi kesalahan saat menghubungi server AI.'
+      setPredictError(message.includes('Failed to fetch')
+        ? `Tidak dapat terhubung ke backend API (${API_BASE_URL}). Pastikan server FastAPI sedang berjalan.`
+        : message)
+    } finally {
+      setLoading(false)
+    }
   }
 
   return <main>
@@ -268,6 +301,7 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
           <div className="preview-copy"><span className="kicker">Pratinjau gambar</span><h2>Pastikan objek terlihat jelas</h2><p>Gunakan gambar dengan pencahayaan yang cukup dan fokus pada satu jenis sampah agar hasil lebih mudah dipahami.</p>
             <div className="file-chip"><Icon name="check" size={17} /><span><b>{file?.name}</b><small>{file ? `${(file.size / 1024).toFixed(0)} KB` : ''}</small></span></div>
             <Button onClick={analyze} className="wide">Identifikasi Sampah <Icon name="spark" size={19} /></Button>
+            {predictError && <div className="error-note">{predictError}</div>}
             <button className="change-button" onClick={() => inputRef.current?.click()}>Ganti gambar</button>
           </div>
         </div> : mode === 'upload' ? <div className="upload-layout">
@@ -281,19 +315,21 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
         </div>}
         <input ref={inputRef} type="file" accept=".jpg,.jpeg,.png,.webp,image/*" hidden onChange={(e: ChangeEvent<HTMLInputElement>) => e.target.files?.[0] && loadFile(e.target.files[0])} />
       </div>
-      <div className="classifier-note"><Icon name="leaf" size={19} /><span><b>Privasi tetap terjaga.</b> Pada prototipe ini, foto hanya diproses selama sesi dan tidak disimpan.</span></div>
+      <div className="classifier-note"><Icon name="leaf" size={19} /><span><b>Privasi tetap terjaga.</b> Foto hanya dikirim untuk proses klasifikasi dan tidak disimpan secara permanen.</span></div>
     </section>
   </main>
 }
 
-function Result({ navigate, result }: { navigate: (page: Page) => void; result: { image: string; scores: number[] } | null }) {
+function Result({ navigate, result }: { navigate: (page: Page) => void; result: PredictionResult | null }) {
   if (!result) return <main><PageHeader kicker="Hasil klasifikasi" title={<>Belum ada <em>hasil</em></>} description="Unggah gambar terlebih dahulu untuk melihat hasil klasifikasi." /><div className="center-action"><Button onClick={() => navigate('classify')}>Mulai Klasifikasi</Button></div></main>
   const ranked = categories.map((category, i) => ({ category, score: result.scores[i] || 0 })).sort((a, b) => b.score - a.score)
   const top = ranked[0]
   return <main>
     <PageHeader kicker="Analisis selesai" title={<>Hasil <em>Identifikasi</em></>} description="Berikut hasil analisis berdasarkan gambar yang kamu berikan." />
     <section className="result-shell section-shell">
-      <div className="demo-banner"><Icon name="spark" size={19} /><span><b>Mode demonstrasi UI.</b> Persentase di bawah dibuat secara dinamis untuk menunjukkan tampilan hasil dan belum berasal dari bobot model terlampir.</span></div>
+      {(result.modelVersion || result.inferenceMs !== undefined) && (
+        <div className="demo-banner"><Icon name="spark" size={19} /><span><b>Prediksi model AI aktif.</b>{result.modelVersion ? ` Versi model: ${result.modelVersion}.` : ''}{result.inferenceMs !== undefined ? ` Waktu inferensi: ${result.inferenceMs.toFixed(1)} ms.` : ''}</span></div>
+      )}
       <div className="main-result">
         <div className="result-image"><img src={result.image} alt="Sampah yang dianalisis" /><span><Icon name="check" size={16} /> Analisis selesai</span></div>
         <div className="result-summary"><span className="result-label">Jenis sampah teridentifikasi</span><div className="result-title-row"><span className="result-icon" style={{ background: top.category.color }}><Icon name={top.category.icon} size={38} /></span><div><h2>{top.category.name}</h2><p>{top.category.group}</p></div></div><div className="confidence"><div><span>Tingkat keyakinan AI</span><strong>{(top.score * 100).toFixed(2)}%</strong></div><div className="confidence-track"><span style={{ width: `${top.score * 100}%` }} /></div></div><p className="confidence-note">Hasil klasifikasi adalah perkiraan. Selalu periksa kondisi objek sebelum menentukan penanganan.</p></div>
@@ -338,11 +374,11 @@ function Guide() {
 
 function About({ navigate }: { navigate: (page: Page) => void }) {
   const team = [
-    ['P1', 'Jessica Veronica Napitupulu', 'UI&UX dan Frontend'],
-    ['P2', 'Nathaniel Owen Lim', 'Tak tau'],
-    ['P3', 'Richardo Imanuel Djari', 'Tak tau'],
-    ['P4', 'Sean Julian Susanto', 'Development dan Product & AI'],
-    ['P5', 'Wincent', 'Tak tau'],
+    ['P1', 'Jessica Veronica Napitupulu', 'UI/UX & Frontend'],
+    ['P2', 'Nathaniel Owen Lim', 'Tim Pengembang'],
+    ['P3', 'Richardo Imanuel Djari', 'Tim Pengembang'],
+    ['P4', 'Sean Julian Susanto', 'Development, Product & AI'],
+    ['P5', 'Wincent', 'Backend & Integrasi AI'],
   ]
   return <main>
     <PageHeader kicker="Cerita di balik produk" title={<>Tentang <em>PILAH</em></>} description="Membuat pengetahuan tentang sampah lebih mudah diakses melalui teknologi yang sederhana." />
@@ -365,7 +401,7 @@ function About({ navigate }: { navigate: (page: Page) => void }) {
 
 export default function App() {
   const [page, setPage] = useState<Page>('home')
-  const [result, setResult] = useState<{ image: string; scores: number[] } | null>(null)
+  const [result, setResult] = useState<PredictionResult | null>(null)
   const navigate = (next: Page) => { setPage(next); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   return <div className="app">
     <Navbar page={page} navigate={navigate} />
