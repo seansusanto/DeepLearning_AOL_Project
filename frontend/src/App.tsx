@@ -1,13 +1,12 @@
 import { ChangeEvent, DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:8000'
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 type Page = 'home' | 'classify' | 'result' | 'guide' | 'about'
 type PredictionResult = {
   image: string
   scores: number[]
-  inferenceMs?: number
-  modelVersion?: string
+  inferenceMs: number
 }
 type IconName =
   | 'arrow'
@@ -257,27 +256,16 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
     try {
       const formData = new FormData()
       formData.append('file', file)
-      const response = await fetch(`${API_BASE_URL}/predict`, {
-        method: 'POST',
-        body: formData,
-      })
-      const data = await response.json().catch(() => ({}))
+      const response = await fetch(`${API_URL}/predict`, { method: 'POST', body: formData })
+      const data = await response.json()
       if (!response.ok) {
-        throw new Error(typeof data.detail === 'string' ? data.detail : `Gagal memproses gambar (HTTP ${response.status}).`)
+        setPredictError(data.detail)
+        return
       }
-      const scores = categories.map(category => Number(data.scores?.[category.id] ?? 0))
-      setResult({
-        image: preview,
-        scores,
-        inferenceMs: typeof data.inference_ms === 'number' ? data.inference_ms : undefined,
-        modelVersion: typeof data.model_version === 'string' ? data.model_version : undefined,
-      })
+      setResult({ image: preview, scores: categories.map(category => data.scores[category.id]), inferenceMs: data.inference_ms })
       navigate('result')
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Terjadi kesalahan saat menghubungi server AI.'
-      setPredictError(message.includes('Failed to fetch')
-        ? `Tidak dapat terhubung ke backend API (${API_BASE_URL}). Pastikan server FastAPI sedang berjalan.`
-        : message)
+    } catch {
+      setPredictError('Tidak dapat terhubung ke server AI. Pastikan backend sedang berjalan.')
     } finally {
       setLoading(false)
     }
@@ -327,9 +315,7 @@ function Result({ navigate, result }: { navigate: (page: Page) => void; result: 
   return <main>
     <PageHeader kicker="Analisis selesai" title={<>Hasil <em>Identifikasi</em></>} description="Berikut hasil analisis berdasarkan gambar yang kamu berikan." />
     <section className="result-shell section-shell">
-      {(result.modelVersion || result.inferenceMs !== undefined) && (
-        <div className="demo-banner"><Icon name="spark" size={19} /><span><b>Prediksi model AI aktif.</b>{result.modelVersion ? ` Versi model: ${result.modelVersion}.` : ''}{result.inferenceMs !== undefined ? ` Waktu inferensi: ${result.inferenceMs.toFixed(1)} ms.` : ''}</span></div>
-      )}
+      <div className="demo-banner"><Icon name="spark" size={19} /><span><b>Diprediksi oleh model YOLO11s.</b> Waktu inferensi: {result.inferenceMs} ms.</span></div>
       <div className="main-result">
         <div className="result-image"><img src={result.image} alt="Sampah yang dianalisis" /><span><Icon name="check" size={16} /> Analisis selesai</span></div>
         <div className="result-summary"><span className="result-label">Jenis sampah teridentifikasi</span><div className="result-title-row"><span className="result-icon" style={{ background: top.category.color }}><Icon name={top.category.icon} size={38} /></span><div><h2>{top.category.name}</h2><p>{top.category.group}</p></div></div><div className="confidence"><div><span>Tingkat keyakinan AI</span><strong>{(top.score * 100).toFixed(2)}%</strong></div><div className="confidence-track"><span style={{ width: `${top.score * 100}%` }} /></div></div><p className="confidence-note">Hasil klasifikasi adalah perkiraan. Selalu periksa kondisi objek sebelum menentukan penanganan.</p></div>

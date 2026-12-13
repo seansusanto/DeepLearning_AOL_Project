@@ -1,98 +1,40 @@
-from __future__ import annotations
-
-import os
 from io import BytesIO
-from typing import Any
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps
+from ultralytics import YOLO
 
-from backend.predictor import CATEGORIES, ModelNotTrainedError, WastePredictor
+MODEL_PATH = Path(__file__).parent.parent / "models" / "best.pt"
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
-MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
-ALLOWED_CONTENT_TYPES = {
-    "image/jpeg",
-    "image/jpg",
-    "image/png",
-    "image/webp",
-    "image/bmp",
-}
+model = YOLO(MODEL_PATH)
 
-_default_predictor = WastePredictor()
-
-
-def get_predictor() -> WastePredictor:
-    return _default_predictor
-
-
-def _cors_origins() -> list[str]:
-    raw = os.environ.get(
-        "CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8443,http://127.0.0.1:8443",
-    )
-    return [origin.strip() for origin in raw.split(",") if origin.strip()]
-
-
-app = FastAPI(
-    title="PILAH Waste Classification API",
-    description="Inference API untuk klasifikasi 10 kategori sampah berbasis YOLO11.",
-    version="0.1.0",
-)
-
+app = FastAPI(title="PILAH API")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_cors_origins(),
-    allow_credentials=True,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-@app.get("/health")
-def health(predictor: WastePredictor = Depends(get_predictor)) -> dict[str, Any]:
-    loc = predictor.location
-    return {
-        "status": "ok",
-        "model_available": loc.path is not None,
-        "model_version": loc.version,
-        "is_finetuned": loc.is_finetuned,
-        "categories": list(CATEGORIES),
-    }
-
-
 @app.post("/predict")
-async def predict(
-    file: UploadFile = File(...),
-    predictor: WastePredictor = Depends(get_predictor),
-) -> dict[str, Any]:
-    if file.content_type and file.content_type.lower() not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail="Format file tidak didukung. Gunakan JPG, JPEG, PNG, atau WEBP.",
-        )
-
-    payload = await file.read()
-    if not payload:
-        raise HTTPException(status_code=400, detail="File gambar kosong.")
-
-    if len(payload) > MAX_FILE_SIZE_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail="Ukuran gambar melebihi batas maksimal 10 MB.",
-        )
+def predict(file: UploadFile = File(...)):
+    data = file.file.read()
+    if len(data) > MAX_FILE_SIZE:
+        raise HTTPException(413, "Ukuran gambar melebihi batas maksimal 10 MB.")
 
     try:
-        with Image.open(BytesIO(payload)) as img:
-            img.load()
-            image = img.copy()
-    except (UnidentifiedImageError, OSError) as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="File tidak dapat dibaca sebagai gambar yang valid.",
-        ) from exc
+        image = Image.open(BytesIO(data))
+        # Foto dari HP sering tersimpan miring, jadi diputar sesuai data EXIF
+        image = ImageOps.exif_transpose(image).convert("RGB")
+        # Dataset training memakai bingkai abu-abu agar gambar persegi, jadi disamakan
+        image = ImageOps.pad(image, (256, 256), color=(114, 114, 114))
+    except Exception:
+        raise HTTPException(400, "File tidak dapat dibaca sebagai gambar.")
 
-    try:
-        return predictor.predict_image(image)
-    except ModelNotTrainedError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    result = model.predict(image, imgsz=256, verbose=False)[0]
+    scores = {result.names[i]: float(p) for i, p in enumerate(result.probs.data)}
+    return {"scores": scores, "inference_ms": round(result.speed["inference"], 1)}

@@ -1,139 +1,41 @@
+"""Tes API memakai model asli. Jalankan: python -m pytest"""
 from io import BytesIO
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from backend.app import app, get_predictor
-from backend.predictor import (
-    CATEGORIES,
-    ModelLocation,
-    ModelNotTrainedError,
-    resolve_model_location,
-)
+from backend.app import app
+
+client = TestClient(app)
+IMAGES = Path(__file__).parent / "images"
 
 
-class StubPredictor:
-    def __init__(self, *, trained: bool = True) -> None:
-        self._trained = trained
-        self.location = ModelLocation(
-            path=Path("models/best.pt") if trained else Path("yolo11s-cls.pt"),
-            version="stub-v1" if trained else "yolo11s-cls.pt",
-            is_finetuned=trained,
-        )
-
-    def predict_image(self, image: Image.Image) -> dict:
-        if not self._trained:
-            raise ModelNotTrainedError("Model belum dilatih.")
-        scores = {cat: (0.82 if cat == "plastic" else 0.02) for cat in CATEGORIES}
-        ranked = sorted(
-            ({"id": k, "score": v} for k, v in scores.items()),
-            key=lambda item: item["score"],
-            reverse=True,
-        )
-        return {
-            "top_category": "plastic",
-            "confidence": 0.82,
-            "scores": scores,
-            "ranked": ranked,
-            "inference_ms": 12.3,
-            "model_version": self.location.version,
-            "is_finetuned": True,
-        }
+def predict(data):
+    return client.post("/predict", files={"file": ("gambar.jpg", data)})
 
 
-def _make_png_bytes() -> bytes:
-    buf = BytesIO()
-    Image.new("RGB", (64, 64), (120, 180, 90)).save(buf, format="PNG")
-    return buf.getvalue()
+def test_prediksi_gambar_sampah():
+    benar = 0
+    for path in IMAGES.iterdir():
+        scores = predict(path.read_bytes()).json()["scores"]
+        assert len(scores) == 10
+        assert sum(scores.values()) == pytest.approx(1, abs=0.01)
+        benar += max(scores, key=scores.get) == path.stem
+    # trash.jpg (bungkus kopi di atas kertas) masih salah ditebak sebagai paper
+    assert benar >= 9
 
 
-def test_health_endpoint():
-    app.dependency_overrides[get_predictor] = lambda: StubPredictor(trained=True)
-    try:
-        client = TestClient(app)
-        response = client.get("/health")
-        assert response.status_code == 200
-        body = response.json()
-        assert body["status"] == "ok"
-        assert body["is_finetuned"] is True
-        assert body["model_version"] == "stub-v1"
-        assert len(body["categories"]) == 10
-    finally:
-        app.dependency_overrides.clear()
+def test_gambar_png_transparan():
+    buffer = BytesIO()
+    Image.new("RGBA", (300, 100)).save(buffer, "PNG")
+    assert predict(buffer.getvalue()).status_code == 200
 
 
-def test_predict_valid_image():
-    app.dependency_overrides[get_predictor] = lambda: StubPredictor(trained=True)
-    try:
-        client = TestClient(app)
-        response = client.post(
-            "/predict",
-            files={"file": ("bottle.png", _make_png_bytes(), "image/png")},
-        )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["top_category"] == "plastic"
-        assert body["confidence"] == 0.82
-        assert set(body["scores"].keys()) == set(CATEGORIES)
-        assert body["ranked"][0]["id"] == "plastic"
-    finally:
-        app.dependency_overrides.clear()
+def test_file_bukan_gambar_ditolak():
+    assert predict(b"bukan gambar").status_code == 400
 
 
-def test_predict_rejects_invalid_content_type():
-    app.dependency_overrides[get_predictor] = lambda: StubPredictor(trained=True)
-    try:
-        client = TestClient(app)
-        response = client.post(
-            "/predict",
-            files={"file": ("notes.txt", b"hello", "text/plain")},
-        )
-        assert response.status_code == 400
-    finally:
-        app.dependency_overrides.clear()
-
-
-def test_predict_rejects_empty_and_corrupted_image():
-    app.dependency_overrides[get_predictor] = lambda: StubPredictor(trained=True)
-    try:
-        client = TestClient(app)
-        empty = client.post(
-            "/predict",
-            files={"file": ("empty.png", b"", "image/png")},
-        )
-        assert empty.status_code == 400
-
-        corrupt = client.post(
-            "/predict",
-            files={"file": ("broken.png", b"not-a-real-image", "image/png")},
-        )
-        assert corrupt.status_code == 400
-    finally:
-        app.dependency_overrides.clear()
-
-
-def test_predict_returns_503_when_model_not_trained():
-    app.dependency_overrides[get_predictor] = lambda: StubPredictor(trained=False)
-    try:
-        client = TestClient(app)
-        response = client.post(
-            "/predict",
-            files={"file": ("bottle.png", _make_png_bytes(), "image/png")},
-        )
-        assert response.status_code == 503
-    finally:
-        app.dependency_overrides.clear()
-
-
-def test_resolve_model_location_prefers_models_best_over_base(tmp_path):
-    (tmp_path / "yolo11s-cls.pt").write_bytes(b"base")
-    loc_base = resolve_model_location(tmp_path)
-    assert loc_base.is_finetuned is False
-    assert loc_base.version == "yolo11s-cls.pt"
-
-    (tmp_path / "models").mkdir()
-    (tmp_path / "models" / "best.pt").write_bytes(b"finetuned")
-    loc_best = resolve_model_location(tmp_path)
-    assert loc_best.is_finetuned is True
-    assert loc_best.version == "models/best.pt"
+def test_file_lebih_dari_10_mb_ditolak():
+    assert predict(b"0" * (10 * 1024 * 1024 + 1)).status_code == 413

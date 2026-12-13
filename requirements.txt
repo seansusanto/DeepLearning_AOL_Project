@@ -1,9 +1,8 @@
-prefect>=3,<4
-ultralytics>=8.3,<9
-kagglehub>=0.3,<2
-wandb>=0.19,<1
-Pillow>=10,<14
-filelock>=3,<4
-fastapi>=0.115,<1
-uvicorn[standard]>=0.30,<1
-python-multipart>=0.0.9,<1
+ultralytics
+scikit-learn
+kagglehub
+fastapi
+uvicorn
+python-multipart
+pytest
+httpx
