@@ -8,41 +8,39 @@
 - `2902594784` — Sean Julian Susanto
 - `2902593466` — Wincent
 
+
 ## Isi Repo
 - `Klasifikasi_Sampah.ipynb`: eksperimen di Colab (perbandingan YOLO11n dan YOLO11s)
 - `train.py`: melatih model akhir
 - `evaluate.py`: menguji model pada data test
 - `models/best.pt`: model hasil training
-- `results/`: confusion matrix dan classification report
-- `backend/`: API (FastAPI)
-- `frontend/`: tampilan web (React)
+- `results/`: confusion matrix, metrik, dan grafik training
+- `frontend/`: website (React), model dijalankan langsung di browser
+- `backend/`: API Python (opsional, tidak dipakai website)
 - `tests/`: tes API
 
-## Cara menjalankan
-Butuh Python 3.10+ dan Node.js 22+.
-
-Terminal 1 (backend):
-```
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python -m uvicorn backend.app:app --port 8000
-```
-
-Terminal 2 (frontend):
+## Menjalankan Website
+Butuh Node.js 22+.
 ```
 cd frontend
 npm.cmd install
 npm.cmd run dev
 ```
-(di Mac/Linux: pakai `.venv/bin/python` dan `npm`)
+Buka http://localhost:5173 (di Mac/Linux pakai `npm`).
 
-Buka http://localhost:5173
+## Menjalankan API (opsional)
+Butuh Python 3.10+.
+```
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m uvicorn backend.app:app --port 8000
+```
+Coba di http://localhost:8000/docs (di Mac/Linux pakai `.venv/bin/python`).
 
-### Dengan Docker
+Website dan API sekaligus dengan Docker:
 ```
 docker compose up --build
 ```
-Lalu buka http://localhost:5173
 
 ## Model
 Dataset: [Garbage Classification v2](https://www.kaggle.com/datasets/sumn2u/garbage-classification-v2), 12.259 gambar, dibagi 80% train, 10% validation, 10% test.

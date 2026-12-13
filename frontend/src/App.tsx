@@ -1,6 +1,5 @@
 import { ChangeEvent, DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+import { classify, loadModel } from './classifier'
 
 type Page = 'home' | 'classify' | 'result' | 'guide' | 'about'
 type PredictionResult = {
@@ -213,6 +212,8 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
   }
 
   useEffect(() => () => stopCamera(), [])
+  // Mulai unduh model saat halaman dibuka supaya prediksi pertama lebih cepat
+  useEffect(() => { loadModel().catch(() => {}) }, [])
 
   const loadFile = (next: File) => {
     if (!next.type.startsWith('image/')) return
@@ -253,19 +254,20 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
     if (!file) return
     setLoading(true)
     setPredictError('')
+    let image: ImageBitmap
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const response = await fetch(`${API_URL}/predict`, { method: 'POST', body: formData })
-      const data = await response.json()
-      if (!response.ok) {
-        setPredictError(data.detail)
-        return
-      }
-      setResult({ image: preview, scores: categories.map(category => data.scores[category.id]), inferenceMs: data.inference_ms })
+      image = await createImageBitmap(file)
+    } catch {
+      setPredictError('File tidak dapat dibaca sebagai gambar.')
+      setLoading(false)
+      return
+    }
+    try {
+      const { scores, inferenceMs } = await classify(image)
+      setResult({ image: preview, scores: categories.map(category => scores[category.id]), inferenceMs })
       navigate('result')
     } catch {
-      setPredictError('Tidak dapat terhubung ke server AI. Pastikan backend sedang berjalan.')
+      setPredictError('Model gagal dimuat. Periksa koneksi internet lalu coba lagi.')
     } finally {
       setLoading(false)
     }
@@ -295,7 +297,7 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
         </div> : mode === 'upload' ? <div className="upload-layout">
           <div className="dropzone" onDragOver={(e: DragEvent) => e.preventDefault()} onDrop={(e: DragEvent) => { e.preventDefault(); if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]) }}>
             <div className="upload-icon"><Icon name="upload" size={32} /></div><h2>Tarik dan letakkan gambar di sini</h2><p>atau pilih gambar dari perangkatmu.</p>
-            <Button onClick={() => inputRef.current?.click()}>Pilih Gambar</Button><small>JPG, JPEG, PNG, atau WEBP · Maks. 10 MB</small>
+            <Button onClick={() => inputRef.current?.click()}>Pilih Gambar</Button><small>JPG, JPEG, PNG, atau WEBP</small>
           </div>
           <div className="empty-guide"><div className="mini-poster"><Icon name="camera" size={52} /><span>?</span></div><div><h3>Belum ada gambar?</h3><p>Yuk, unggah foto sampah yang ingin kamu kenali.</p><ul><li><Icon name="check" size={15} /> Fokus pada satu objek</li><li><Icon name="check" size={15} /> Gunakan cahaya yang cukup</li><li><Icon name="check" size={15} /> Hindari gambar buram</li></ul></div></div>
         </div> : <div className="camera-layout">
@@ -303,7 +305,7 @@ function Classify({ navigate, setResult }: { navigate: (page: Page) => void; set
         </div>}
         <input ref={inputRef} type="file" accept=".jpg,.jpeg,.png,.webp,image/*" hidden onChange={(e: ChangeEvent<HTMLInputElement>) => e.target.files?.[0] && loadFile(e.target.files[0])} />
       </div>
-      <div className="classifier-note"><Icon name="leaf" size={19} /><span><b>Privasi tetap terjaga.</b> Foto hanya dikirim untuk proses klasifikasi dan tidak disimpan secara permanen.</span></div>
+      <div className="classifier-note"><Icon name="leaf" size={19} /><span><b>Privasi tetap terjaga.</b> Foto diproses langsung di browser dan tidak dikirim ke server mana pun.</span></div>
     </section>
   </main>
 }

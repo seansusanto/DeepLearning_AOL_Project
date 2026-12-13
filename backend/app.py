@@ -2,7 +2,6 @@ from io import BytesIO
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageOps
 from ultralytics import YOLO
 
@@ -12,12 +11,6 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 model = YOLO(MODEL_PATH)
 
 app = FastAPI(title="PILAH API")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 
 @app.post("/predict")

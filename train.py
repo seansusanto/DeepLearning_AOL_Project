@@ -49,3 +49,7 @@ if __name__ == "__main__":
     Path("models").mkdir(exist_ok=True)
     shutil.copy(model.trainer.best, "models/best.pt")
     print("Model disimpan di models/best.pt")
+
+    # Versi ONNX dipakai frontend untuk menjalankan model di browser
+    onnx_path = YOLO("models/best.pt").export(format="onnx", imgsz=256)
+    shutil.move(onnx_path, "frontend/public/model.onnx")
