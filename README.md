@@ -16,7 +16,6 @@
 - `models/best.pt`: model hasil training
 - `results/`: confusion matrix, metrik, dan grafik training
 - `frontend/`: website (React), model dijalankan langsung di browser
-- `backend/`: API Python (opsional, tidak dipakai website)
 - `tests/`: tes API
 
 ## Website yang sudah di deploy
