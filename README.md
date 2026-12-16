@@ -16,7 +16,7 @@
 - `models/best.pt`: model hasil training
 - `results/`: confusion matrix, metrik, dan grafik training
 - `frontend/`: website (React), model dijalankan langsung di browser
-- `tests/`: tes API
+- `tests/`: tes model dengan 10 foto contoh
 
 ## Website yang sudah di deploy
 https://deep-learning-aol-project.vercel.app/
@@ -30,19 +30,25 @@ npm.cmd run dev
 ```
 Buka http://localhost:5173 (di Mac/Linux pakai `npm`).
 
-## Menjalankan API (opsional)
-Butuh Python 3.10+.
-```
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python -m uvicorn backend.app:app --port 8000
-```
-Coba di http://localhost:8000/docs (di Mac/Linux pakai `.venv/bin/python`).
-
-Website dan API sekaligus dengan Docker:
+Atau dengan Docker, lalu buka alamat yang sama:
 ```
 docker compose up --build
 ```
+
+## Cara Kerja Website
+Website ini tidak memakai backend. Model `frontend/public/model.onnx` diunduh sekali oleh browser, lalu semua prediksi dihitung di perangkat pengguna (lihat `frontend/src/classifier.ts`). Foto tidak dikirim ke server.
+
+Ada dua cara memakainya:
+- **Unggah Gambar**: pilih foto dari perangkat.
+- **Ambil Foto**: buka kamera, hasil deteksi muncul langsung di layar, lalu ambil foto untuk hasil lengkap. Kamera hanya bisa dibuka lewat HTTPS atau localhost.
+
+## Menyiapkan Python (untuk training dan testing)
+Butuh Python 3.10+. Tidak diperlukan kalau hanya ingin menjalankan website.
+```
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+Di Mac/Linux pakai `.venv/bin/python`.
 
 ## Model
 Dataset: [Garbage Classification v2](https://www.kaggle.com/datasets/sumn2u/garbage-classification-v2), 12.259 gambar, dibagi 80% train, 10% validation, 10% test.
@@ -67,6 +73,7 @@ Untuk melatih dan menguji ulang:
 ```
 
 ## Testing
+Memeriksa `best.pt` dan `model.onnx` dengan foto di `tests/images/`.
 ```
 .venv\Scripts\python -m pytest
 ```

@@ -46,9 +46,15 @@ function toTensor(image: ImageBitmap) {
   return new ort.Tensor('float32', input, [1, 3, SIZE, SIZE])
 }
 
-export async function classify(image: ImageBitmap) {
-  const model = await loadModel()
+export async function classify(photo: Blob) {
+  const image = await createImageBitmap(photo).catch(() => {
+    throw new Error('File tidak dapat dibaca sebagai gambar.')
+  })
+  const model = await loadModel().catch(() => {
+    throw new Error('Model gagal dimuat. Periksa koneksi internet lalu coba lagi.')
+  })
   const input = toTensor(image)
+  image.close()
   const start = performance.now()
   const output = await model.run({ images: input })
   const inferenceMs = Math.round(performance.now() - start)

@@ -1,10 +1,7 @@
 ultralytics
 onnx
 onnxslim
+onnxruntime
 scikit-learn
 kagglehub
-fastapi
-uvicorn
-python-multipart
 pytest
-httpx
