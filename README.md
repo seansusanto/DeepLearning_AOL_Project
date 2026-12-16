@@ -19,7 +19,10 @@
 - `backend/`: API Python (opsional, tidak dipakai website)
 - `tests/`: tes API
 
-## Menjalankan Website
+## Website yang sudah di deploy
+https://deep-learning-aol-project.vercel.app/
+
+## Menjalankan Website (Local)
 Butuh Node.js 22+.
 ```
 cd frontend
